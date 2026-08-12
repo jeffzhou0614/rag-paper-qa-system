@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+
+# 论文 PDF（版权文件，用 Zotero 管理，不进 Git）
+papers/
+*.pdf
+
+# 模型缓存
+.cache/
+huggingface_cache/
