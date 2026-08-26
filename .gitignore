@@ -2,6 +2,10 @@
 __pycache__/
 *.pyc
 
+# API 密钥（绝不提交）
+api_key.txt
+.env
+
 # 论文 PDF（版权文件，用 Zotero 管理，不进 Git）
 papers/
 *.pdf
