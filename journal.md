@@ -562,9 +562,66 @@ PE = 股价 ÷ 每股净利润 = 总市值 ÷ 总净利润
 
 ---
 
+# 八、Day 7 · RAG 检索管线搭建（最终系统的核心引擎）
+
+## 8.1 金融：股票基础
+
+用奶茶店上市例子讲透：
+- **一级市场(IPO)**：公司第一次把股票卖给公众，钱进公司口袋
+- **二级市场**：之后股民之间买卖，钱不进公司
+- **股价** = 二级市场此刻成交价；**市值** = 股价 × 总股数
+- **上市好处**：融资（不欠债）、创始人和早期股东套现、提升知名度
+- **上市代价**：定期公开财报（没有隐私）、股权稀释、短期股价压力
+
+## 8.2 四个模块（从零写，每层都理解原理）
+
+```
+chunker.py   ① PDF 提取 + chunk 切分（滑窗 + 重叠）
+embedder.py  ② chunk → 384 维向量（sentence-transformers）
+retriever.py ③ FAISS 索引 + top-3 相似度检索
+generator.py ④ Prompt 拼接 + DeepSeek API 生成答案
+```
+
+### 8.2.1 chunker.py
+- `extract_text_from_pdf`：用 `pypdf` 逐页提取文本
+- `chunk_text`：滑窗切分，`step = chunk_size - overlap`（默认 500/100）
+- **为什么 overlap**：防止一句话被腰斩在 chunk 边界，检索时命中哪个 chunk 都能看到完整句子
+- Word2Vec 论文 → 97 个 chunk
+
+### 8.2.2 embedder.py
+- `load_embedder`：加载 all-MiniLM-L6-v2，**关键坑**——RTX 5060(sm_120) 与 PyTorch 不兼容，必须 `device="cpu"` 强制 CPU，且 `HF_HOME` 用代码内 `os.environ` 指定（依赖环境变量不可靠）
+- `embed_texts`：`model.encode(texts)` 一行，返回 (N, 384)
+- **为什么多个词 → 一个向量**：tokenize 后每个 token 过 Transformer(Self-Attention 融合上下文) → mean pooling 平均 → 一个 384 维语义摘要
+
+### 8.2.3 retriever.py
+- `build_index`：`faiss.IndexFlatL2(dim)` + `add(embeddings.astype(float32))`
+- `search`：`reshape(1,-1).astype(float32)` → `index.search(query, top_k)`
+- FAISS 要求 float32；IndexFlatL2 用欧氏距离（越小越相似）
+- **检索结果验证**：问 "What is negative sampling?"，第一名命中论文里讲负采样采样的段落，甚至命中复杂度公式 Q = C×(D+D×log2V)
+
+### 8.2.4 generator.py
+- `load_api_key`：从 `api_key.txt` 读 key（不硬编码、不进 Git，.gitignore 已排除）
+- `build_prompt`：系统指令 + 编号片段 + 用户问题 + "引用时标注片段编号"
+- `generate_answer`：`client.chat.completions.create(model="deepseek-chat", ...)`
+- `create_client`：OpenAI 兼容客户端，`base_url="https://api.deepseek.com"`
+
+### 8.2.5 端到端结果
+DeepSeek 生成的答案准确解释了负采样，正确指出「避免全词表 softmax 的昂贵计算」，并标注了 [片段1][片段2] 引用来源。**整个 RAG 管线完整打通。**
+
+## 8.3 关键认知
+
+**RAG 检索 = Day 5 方案 B 的工程化**：
+```
+问题 Embedding 直接和 chunk Embedding 算相似度（FAISS），
+中间不插随机矩阵 → 语义关系直接驱动检索
+```
+
+**安全教训**：API key 绝不能在对话/代码里明文暴露。正确做法——存 `api_key.txt` + `.gitignore` 排除 + 泄露后立即重新生成。
+
+---
+
 # 九、待扩充（后续每天追加）
 
-- [ ] Day 7：RAG 检索管线（chunker + embedder + retriever + generator）
 - [ ] Day 8：FastAPI 后端 + HTML 前端 + 网络实操（TCP/HTTP/TLS）
 - [ ] Day 9：网络安全 + RAG 参数实验 + HCI 产品分析
 - [ ] Day 10：复现分析报告 + SE 认知
