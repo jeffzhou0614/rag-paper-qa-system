@@ -620,9 +620,86 @@ DeepSeek 生成的答案准确解释了负采样，正确指出「避免全词�
 
 ---
 
-# 九、待扩充（后续每天追加）
+# 九、Day 8 · 系统落地：从命令行到网页 + 网络原理
 
-- [ ] Day 8：FastAPI 后端 + HTML 前端 + 网络实操（TCP/HTTP/TLS）
+## 9.1 金融：股票交易
+
+```
+交易流程：开户→银证转账→下单(市价/限价)→撮合→交割
+市价单 = 立即成交；限价单 = 指定价格
+A股 T+1 ±10%；美股 T+0 无涨跌幅；港股 T+0
+盘口：买一/卖一之间的差价 = 流动性成本
+买入按卖一价，卖出按买一价
+```
+
+## 9.2 系统架构：从四个脚本到完整应用
+
+之前 Day 7 的四个脚本（chunker/embedder/retriever/generator）是命令行工具。今天用 `pipeline.py` 统一封装成 `RAGPipeline` 类，再加 `api.py`（FastAPI 后端）+ `static/index.html`（前端），变成完整网页应用。
+
+```
+浏览器(index.html) → HTTP → FastAPI(api.py) → RAGPipeline(pipeline.py) → DeepSeek API
+```
+
+### 9.2.1 pipeline.py — 多论文管理器
+- 全局状态：chunks（所有论文的 chunk）、metadata（每个 chunk 的 {"paper", "chunk_idx"}）、FAISS 索引
+- `load_pdf` / `load_papers_dir`：加载一篇/目录下所有 PDF
+- `rebuild_index`：所有 chunk 编码 + 重建 FAISS
+- `search(question, top_k, papers)`：支持论文过滤
+- `answer`：检索 + 生成
+
+### 9.2.2 api.py — 四个端点
+- `GET /` → 返回前端页面（禁用缓存）
+- `GET /papers` → 已索引论文列表
+- `POST /upload` → 上传 PDF
+- `POST /ask` → 提问（支持 papers 过滤）
+
+### 9.2.3 前端 index.html
+- 论文勾选（控制检索范围）、搜索框、答案区、可展开的引用卡片、上传按钮
+- 深色简洁风格，符合 Nielsen 十原则（状态可见、反馈、简约）
+
+## 9.3 踩坑记录（这天的核心教训）
+
+| 坑 | 现象 | 根因 | 修复 |
+|------|------|------|------|
+| **fetch_k 截断 bug** | 限定单篇论文检索返回 0 结果 | `fetch_k = top_k*5`，目标论文 chunk 排太靠后被截断 | 有过滤时检索全库 `len(chunks)` |
+| **HTML 特殊字符** | 引用来源栏空白 | chunk 里的 `<` `>` `×` 破坏 innerHTML | `escapeHtml` 转义（顺带防 XSS） |
+| **浏览器缓存** | 改了前端不生效 | 浏览器用旧 JS | `Cache-Control: no-cache` |
+| **空列表过滤** | 传 `[]` 返回 0 结果 | `[]` 被当成过滤条件 | 空列表视为「检索全部」 |
+| **同名重复上传** | 重复索引 | 无去重 | `load_pdf` 检查 `self.papers` |
+
+**最难的 bug（fetch_k）**：`"What is sampling?"` 在全库检索时，RAGsurvey.pdf 霸占前 20 名（大综述大量讨论 sampling），word2vec 的负采样段落被挤到后面，`top_k*5` 的截断让它永远检索不到。这是「限定子集检索 + 子集相关项排名靠后」的典型边界条件。
+
+## 9.4 Prompt 优化
+
+- 从「死板地先一句话定义」改为「根据问题类型自然决定详略」
+- 片段带上论文名（`来自《word2vec.pdf》`）
+- `temperature=0.3`（严谨）+ `max_tokens=2000`（允许长回答）
+
+## 9.5 网络原理
+
+```
+浏览器 → DNS解析(域名→IP) → TCP三次握手(可靠连接) → TLS握手(加密) → HTTP请求/响应
+```
+
+| 协议 | 作用 |
+|------|------|
+| HTTP | 请求-响应的文本协议 |
+| TCP | 可靠传输，三次握手，不丢不乱序 |
+| DNS | 域名→IP（互联网电话簿） |
+| TLS/HTTPS | 加密层，防中间人偷看 |
+
+我的系统跑在 `http://127.0.0.1:8000`（本机明文），真实部署要换 `https://`。
+
+## 9.6 系统现状
+
+**已实现**：多论文加载 + FAISS 检索 + 论文过滤 + 上传 + 前端勾选 + 可展开引用卡片 + 来源标注 + 错误处理 + XSS 转义 + 同名去重。
+
+**已知边界**：中文问题检索英文论文效果一般（Embedding 模型跨语言对齐弱）；扫描版 PDF 无法提取文字；未做用户认证和限流（本地使用不需要）。
+
+---
+
+# 十、待扩充（后续每天追加）
+
 - [ ] Day 9：网络安全 + RAG 参数实验 + HCI 产品分析
 - [ ] Day 10：复现分析报告 + SE 认知
 - [ ] Day 11：金融整合 + 行为金融 + GitHub 收尾
