@@ -22,16 +22,25 @@ def build_prompt(question, chunks):
 
     参数:
         question: 用户问题
-        chunks: list[str]，检索到的相关文本片段
+        chunks: list[dict]，每个含 {"paper", "chunk_idx", "text"}
 
     返回:
         str，完整的 Prompt
     """
-    parts = ["你是一个学术论文助手，请根据下面提供的论文内容回答用户问题。"]
+    parts = [
+        "你是一个学术论文助手。下面是从论文库中检索到的相关片段，"
+        "请根据这些片段回答用户问题。"
+    ]
     for i, c in enumerate(chunks):
-        parts.append(f"\n[论文片段 {i+1}]\n{c}")
+        paper = c.get("paper", "未知论文")
+        parts.append(f"\n[片段 {i+1} · 来自《{paper}》]\n{c['text']}")
     parts.append(f"\n\n用户问题：{question}")
-    parts.append("\n\n请用中文回答，引用论文内容时标注片段编号（如 [片段1]）。")
+    parts.append("\n\n回答要求：")
+    parts.append("- 忠实于片段内容，紧扣问题作答，不要编造片段中没有的信息")
+    parts.append("- 如果片段信息不足以回答，明确说明，不要强行作答")
+    parts.append("- 回答的详略程度根据问题自然决定：概念性问题可解释原理，"
+                 "事实性问题直接给出答案")
+    parts.append("- 引用片段内容时标注编号，如 [片段1]")
     return "\n".join(parts)
 
 
@@ -49,6 +58,8 @@ def generate_answer(client, prompt):
     response = client.chat.completions.create(
         model="deepseek-chat",
         messages=[{"role": "user", "content": prompt}],
+        temperature=0.3,  # 低温度 = 更确定、更严谨、少发挥
+        max_tokens=2000,  # 允许更长的回答
     )
     return response.choices[0].message.content
 
@@ -61,35 +72,17 @@ def create_client(api_key):
 
 
 if __name__ == "__main__":
-    from chunker import extract_text_from_pdf, chunk_text
-    from embedder import load_embedder, embed_texts
-    from retriever import build_index, search
+    from pipeline import RAGPipeline
 
-    print("加载模型 + 准备数据...")
-    model = load_embedder()
-    text = extract_text_from_pdf("papers/word2vec.pdf")
-    chunks = chunk_text(text)
-    embeddings = embed_texts(model, chunks)
-    index = build_index(embeddings)
+    print("加载模型 + 索引...")
+    pipe = RAGPipeline()
+    pipe.load_papers_dir("papers")
+    pipe.rebuild_index()
+    pipe.attach_client()
 
-    # 提问
     question = "What is negative sampling and why is it used?"
-    query_vec = embed_texts(model, [question])
-    distances, indices = search(index, query_vec, top_k=3)
-
-    # 取检索到的 chunk 原文
-    retrieved_chunks = [chunks[i] for i in indices[0]]
-    print(f"检索到 {len(retrieved_chunks)} 个相关段落\n")
-
-    # 拼 Prompt + 生成答案
-    prompt = build_prompt(question, retrieved_chunks)
-    print("=== Prompt 预览（前 500 字）===")
-    print(prompt[:500])
-    print("...\n")
-
-    api_key = load_api_key()
-    client = create_client(api_key)
-    answer = generate_answer(client, prompt)
+    answer, results = pipe.answer(question, top_k=3)
+    print(f"检索到 {len(results)} 个相关段落\n")
 
     print("=== 生成的答案 ===")
     print(answer)
