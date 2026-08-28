@@ -59,13 +59,19 @@ async def upload_paper(file: UploadFile = File(...)):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="只支持 PDF 文件")
 
-    # 2. 保存到 papers 目录
+    # 2. 安全文件名（剥掉 ../ 防路径遍历）
     safe_name = os.path.basename(file.filename)
+
+    # 3. 同名检查：已加载的论文拒绝覆盖
+    if safe_name in pipe.papers:
+        raise HTTPException(status_code=409, detail=f"论文 {safe_name} 已存在，请勿重复上传")
+
+    # 4. 保存到 papers 目录
     dest = os.path.join(UPLOAD_DIR, safe_name)
     with open(dest, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
-    # 3. 加载 + 重建索引
+    # 5. 加载 + 重建索引
     try:
         n_chunks = pipe.load_pdf(dest)
         pipe.rebuild_index()
