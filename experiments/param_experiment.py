@@ -8,8 +8,9 @@ param_experiment.py — RAG 参数实验（严格版）
 import sys, io, os
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
-# 让 Python 能找到根目录的 chunker / embedder（本文件在 experiments/ 子目录）
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# 项目根目录（本文件在 experiments/ 子目录，往上一级）
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 from chunker import extract_text_from_pdf, chunk_text
 from embedder import load_embedder, embed_texts
@@ -47,7 +48,7 @@ def run_experiment(chunk_size, top_k, model):
         phrase = case["answer_phrase"]
 
         # 只加载目标论文（控制变量）
-        text = extract_text_from_pdf(f"papers/{expect_paper}")
+        text = extract_text_from_pdf(os.path.join(ROOT, "papers", expect_paper))
         chunks = chunk_text(text, chunk_size=chunk_size, overlap=max(50, chunk_size // 5))
         embeddings = embed_texts(model, chunks)
 
