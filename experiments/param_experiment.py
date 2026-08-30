@@ -5,8 +5,11 @@ param_experiment.py — RAG 参数实验（严格版）
 严格检验：每个问题指定一个"正确答案的唯一短语"，
 检查这个短语是否在检索结果里，以及排第几名。
 """
-import sys, io
+import sys, io, os
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+
+# 让 Python 能找到根目录的 chunker / embedder（本文件在 experiments/ 子目录）
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from chunker import extract_text_from_pdf, chunk_text
 from embedder import load_embedder, embed_texts
